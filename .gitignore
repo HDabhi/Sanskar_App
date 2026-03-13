@@ -41,6 +41,26 @@ node_modules/
 npm-debug.log
 yarn-error.log
 
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Firebase (avoid committing service configs in public repos)
+android/app/google-services.json
+ios/GoogleService-Info.plist
+
+# Android signing keys
+android/*.jks
+android/**/*.jks
+android/*.keystore
+android/**/*.keystore
+
+# Android release artifacts
+android/app/release/
+*.apk
+*.aab
+
 # fastlane
 #
 # It is recommended to not store the screenshots in the git repo. Instead, use fastlane to re-generate the
