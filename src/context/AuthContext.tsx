@@ -8,6 +8,7 @@ interface AuthContextType {
   parentData: ParentData | null;
   role: UserRole | null;
   isAdmin: boolean;
+  isVolunteer: boolean;
   isLoading: boolean;
   isAuthenticated: boolean;
   error: string | null;
@@ -17,6 +18,20 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+const normalizeUserRole = (role: unknown): UserRole => {
+  console.log('🔍 Normalizing role:', role);
+  const value = String(role ?? '')
+    .trim()
+    .toLowerCase();
+
+  if (value === 'admin' || value === 'parent' || value === 'volunteer') {
+    return value;
+  }
+
+  // Default fallback for older/missing/invalid data
+  return 'parent';
+};
 
 /**
  * Auth Provider Component
@@ -48,7 +63,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           setCurrentUser(user);
           // Fetch parent data from Firestore
           const data = await storageService.getParentProfile(user.uid);
-          setParentData(data);
+          if (data) {
+            setParentData({
+              ...data,
+              role: normalizeUserRole((data as any).role),
+            });
+          } else {
+            setParentData(null);
+          }
           console.log('✅ User authenticated:', user.email);
         } else {
           setCurrentUser(null);
@@ -121,6 +143,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     parentData,
     role: parentData?.role ?? null,
     isAdmin: parentData?.role === 'admin',
+    isVolunteer: parentData?.role === 'volunteer',
     isLoading,
     isAuthenticated: !!currentUser,
     error,

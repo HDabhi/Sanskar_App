@@ -9,7 +9,7 @@ import {
   TouchableOpacity,
   Alert,
 } from 'react-native';
-import { RouteProp, useRoute } from '@react-navigation/native';
+import { RouteProp, useRoute, useNavigation } from '@react-navigation/native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import {
   getDailySanskarReports,
@@ -33,6 +33,7 @@ interface AdminParentReportsRouteParams {
 
 export const AdminParentReportsScreen: React.FC = () => {
   const route = useRoute<RouteProp<Record<string, AdminParentReportsRouteParams>, string>>();
+  const navigation = useNavigation<any>();
   const { parentId, parentName, parentEmail } = route.params || {};
 
   const [loading, setLoading] = useState(true);
@@ -126,7 +127,7 @@ export const AdminParentReportsScreen: React.FC = () => {
   if (loading) {
     return (
       <SafeAreaView style={styles.container}>
-        <AppHeader title="Parent Reports" showLogout={true} />
+        <AppHeader showBackButton={true} onPressBack={() => navigation.goBack()} title="Parent Reports" showLogout={true} />
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={COLORS.primary} />
           <Text style={styles.loadingText}>Loading reports...</Text>
@@ -141,6 +142,7 @@ export const AdminParentReportsScreen: React.FC = () => {
   return (
     <SafeAreaView style={styles.container}>
       <AppHeader
+      showBackButton={true} onPressBack={() => navigation.goBack()}
         title="Parent Reports"
         showLogout={true}
       />

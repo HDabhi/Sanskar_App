@@ -1,10 +1,9 @@
-import { firebaseAuth } from '../config/firebase';
-import { firebaseDB } from '../config/firebase';
+import firebase, { firebaseAuth, firebaseDB } from '../config/firebase';
 
 /**
  * Parent / User data interface
  */
-export type UserRole = 'parent' | 'admin';
+export type UserRole = 'parent' | 'admin' | 'volunteer';
 
 export interface ParentData {
   email: string;
@@ -14,6 +13,18 @@ export interface ParentData {
   createdAt: number;
   uid: string;
   role: UserRole;
+  /** Parent: true by default; volunteer: false by default (admin can activate) */
+  isActive?: boolean;
+  area?: string;
+  city?: string;
+  state?: string;
+  /** Volunteer-only fields */
+  gender?: string;
+  region?: string;
+  kshetra?: string;
+  /** Set when a volunteer is linked via admin “Assign parents” (prevents duplicate assignment) */
+  assignedVolunteerId?: string | null;
+  assignedToVolunteerAt?: number;
 }
 
 /**
@@ -26,6 +37,12 @@ export interface BalakData {
   birthDate: string;
   age: number;
   satsangStatus: 'satsangi' | 'gunbhavi';
+  gender?: string;
+  region?: string;
+  kshetra?: string;
+  area?: string;
+  city?: string;
+  state?: string;
   photoUrl?: string;
   createdAt: number;
 }
@@ -41,7 +58,7 @@ class AuthService {
   async signupParent(
     email: string,
     password: string,
-    parentData: Omit<ParentData, 'uid' | 'createdAt' | 'email'>,
+    parentData: Omit<ParentData, 'uid' | 'createdAt' | 'email' | 'role'>,
   ): Promise<{ userId: string; credential: any }> {
     try {
       console.log('🔐 Starting signup for:', email);
@@ -58,17 +75,20 @@ class AuthService {
 
       console.log('✅ User created:', credential.user.uid);
 
-      // Store parent data in Firestore
-      const parentDocument: ParentData = {
+      const uid = credential.user.uid;
+      const now = Date.now();
+
+      const userDocument: ParentData = {
         email,
         ...parentData,
-        uid: credential.user.uid,
-        createdAt: Date.now(),
+        uid,
+        createdAt: now,
         role: 'parent',
+        isActive: true,
       };
 
-      console.log('📝 Saving parent profile to Firestore...');
-      await firebaseDB.collection('parents').doc(credential.user.uid).set(parentDocument);
+      console.log('📝 Saving parent profile to Firestore (users)...');
+      await firebaseDB.collection('users').doc(uid).set(userDocument);
       console.log('✅ Parent profile saved');
 
       return {
@@ -77,6 +97,209 @@ class AuthService {
       };
     } catch (error) {
       console.error('❌ Signup error:', error);
+      throw this.handleError(error);
+    }
+  }
+
+  /**
+   * Sign up a new volunteer with email and password.
+   * Stores full profile in users collection.
+   */
+  async signupVolunteer(
+    email: string,
+    password: string,
+    volunteerData: Omit<ParentData, 'uid' | 'createdAt' | 'email' | 'role'>,
+  ): Promise<{ userId: string; credential: any }> {
+    try {
+      console.log('🔐 Starting volunteer signup for:', email);
+
+      const credential = await firebaseAuth.createUserWithEmailAndPassword(
+        email,
+        password,
+      );
+
+      if (!credential.user) {
+        throw new Error('Failed to create volunteer user');
+      }
+
+      const uid = credential.user.uid;
+      const now = Date.now();
+
+      const volunteerDocument: ParentData = {
+        email,
+        ...volunteerData,
+        uid,
+        createdAt: now,
+        role: 'volunteer',
+        isActive: false,
+      };
+      console.log('📝 Saving volunteer profile to Firestore (users)...');
+      await firebaseDB.collection('users').doc(uid).set(volunteerDocument);
+      console.log('✅ Volunteer profile saved');
+
+      return {
+        userId: uid,
+        credential,
+      };
+    } catch (error) {
+      console.error('❌ Volunteer signup error:', error);
+      throw this.handleError(error);
+    }
+  }
+
+  /**
+   * Create a volunteer account without switching the current session.
+   * Uses a secondary Firebase app instance for Auth.
+   */
+  async signupVolunteerWithoutSwitchingSession(
+    email: string,
+    password: string,
+    volunteerData: Omit<ParentData, 'uid' | 'createdAt' | 'email' | 'role'>,
+  ): Promise<{ userId: string; credential: any }> {
+    const secondaryAppName = 'SecondaryAuth';
+    let secondaryAuth: any | null = null;
+    let credential: any;
+
+    try {
+      const existing = firebase.apps.find((a: any) => a.name === secondaryAppName);
+      const baseOptions = ((firebase.app() as any)?.options ?? {}) as Record<string, any>;
+      const projectId = String(baseOptions.projectId || '');
+      if (!projectId) {
+        throw new Error(
+          'Firebase configuration is missing projectId; cannot create secondary auth app.',
+        );
+      }
+
+      // Some RN Firebase builds omit databaseURL in app options, but initializeApp requires it.
+      // We don't use RTDB here; this is just to satisfy the options contract.
+      const optionsWithDbUrl = baseOptions.databaseURL
+        ? baseOptions
+        : { ...baseOptions, databaseURL: `https://${projectId}.firebaseio.com` };
+
+      const app = (existing ??
+        (await (firebase.initializeApp(optionsWithDbUrl as any, secondaryAppName) as any))) as any;
+      secondaryAuth = app.auth();
+
+      credential = await secondaryAuth.createUserWithEmailAndPassword(email, password);
+      if (!credential.user) throw new Error('Failed to create volunteer user');
+
+      const uid = credential.user.uid;
+      const now = Date.now();
+
+      const volunteerDocument: ParentData = {
+        email,
+        ...volunteerData,
+        uid,
+        createdAt: now,
+        role: 'volunteer',
+        isActive: true,
+      };
+
+      await firebaseDB.collection('users').doc(uid).set(volunteerDocument);
+
+      return { userId: uid, credential };
+    } catch (error) {
+      console.error('❌ Volunteer signup (no switch) error:', error);
+      throw this.handleError(error);
+    } finally {
+      try {
+        await secondaryAuth?.signOut?.();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  /**
+   * Create a parent account without switching the current session (admin use-case).
+   * Uses a secondary Firebase app instance for Auth.
+   */
+  async signupParentWithoutSwitchingSession(
+    email: string,
+    password: string,
+    parentData: Omit<ParentData, 'uid' | 'createdAt' | 'email' | 'role'>,
+  ): Promise<{ userId: string; credential: any }> {
+    const secondaryAppName = 'SecondaryAuthParent';
+    let secondaryAuth: any | null = null;
+    let credential: any;
+
+    try {
+      const existing = firebase.apps.find((a: any) => a.name === secondaryAppName);
+      const baseOptions = ((firebase.app() as any)?.options ?? {}) as Record<string, any>;
+      const projectId = String(baseOptions.projectId || '');
+      if (!projectId) {
+        throw new Error(
+          'Firebase configuration is missing projectId; cannot create secondary auth app.',
+        );
+      }
+
+      const optionsWithDbUrl = baseOptions.databaseURL
+        ? baseOptions
+        : { ...baseOptions, databaseURL: `https://${projectId}.firebaseio.com` };
+
+      const app = (existing ??
+        (await (firebase.initializeApp(optionsWithDbUrl as any, secondaryAppName) as any))) as any;
+      secondaryAuth = app.auth();
+
+      credential = await secondaryAuth.createUserWithEmailAndPassword(email, password);
+      if (!credential.user) throw new Error('Failed to create parent user');
+
+      const uid = credential.user.uid;
+      const now = Date.now();
+
+      const parentDocument: ParentData = {
+        email,
+        ...parentData,
+        uid,
+        createdAt: now,
+        role: 'parent',
+        isActive: true,
+      };
+
+      await firebaseDB.collection('users').doc(uid).set(parentDocument);
+      return { userId: uid, credential };
+    } catch (error) {
+      console.error('❌ Parent signup (no switch) error:', error);
+      throw this.handleError(error);
+    } finally {
+      try {
+        await secondaryAuth?.signOut?.();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  /**
+   * Sign up a new admin (e.g. for future admin invite flow).
+   * Stores full profile in users collection.
+   */
+  async signupAdmin(
+    email: string,
+    password: string,
+    adminData: Omit<ParentData, 'uid' | 'createdAt' | 'email' | 'role'>,
+  ): Promise<{ userId: string; credential: any }> {
+    try {
+      const credential = await firebaseAuth.createUserWithEmailAndPassword(
+        email,
+        password,
+      );
+      if (!credential.user) throw new Error('Failed to create admin user');
+
+      const uid = credential.user.uid;
+      const now = Date.now();
+      const adminDocument: ParentData = {
+        email,
+        ...adminData,
+        uid,
+        createdAt: now,
+        role: 'admin',
+        isActive: true,
+      };
+      await firebaseDB.collection('users').doc(uid).set(adminDocument);
+      return { userId: uid, credential };
+    } catch (error) {
+      console.error('❌ Admin signup error:', error);
       throw this.handleError(error);
     }
   }
@@ -135,22 +358,16 @@ class AuthService {
   }
 
   /**
-   * Update user email
+   * Update user email in Firebase Auth and in Firestore (users collection).
    */
   async updateEmail(newEmail: string): Promise<void> {
     try {
       const user = firebaseAuth.currentUser;
-      if (!user) {
+      if (!user?.uid) {
         throw new Error('No user logged in');
       }
       await user.updateEmail(newEmail);
-
-      // Update email in Firestore
-      if (user.uid) {
-        await firebaseDB.collection('parents').doc(user.uid).update({
-          email: newEmail,
-        });
-      }
+      await firebaseDB.collection('users').doc(user.uid).update({ email: newEmail });
     } catch (error) {
       throw this.handleError(error);
     }

@@ -3,15 +3,16 @@ import { ParentData, BalakData } from './authService';
 
 /**
  * Storage Service
- * Handles Firestore database operations for parent and balak data
+ * All user data (parent, volunteer, admin) is stored in the users collection.
+ * Balaks and reports are under users/{userId}/...
  */
 class StorageService {
   /**
-   * Get parent profile data
+   * Get user profile from users collection.
    */
-  async getParentProfile(parentId: string): Promise<ParentData | null> {
+  async getParentProfile(userId: string): Promise<ParentData | null> {
     try {
-      const doc = await firebaseDB.collection('parents').doc(parentId).get();
+      const doc = await firebaseDB.collection('users').doc(userId).get();
       if (doc.exists) {
         return doc.data() as ParentData;
       }
@@ -22,14 +23,14 @@ class StorageService {
   }
 
   /**
-   * Update parent profile
+   * Update user profile in users collection.
    */
   async updateParentProfile(
-    parentId: string,
+    userId: string,
     data: Partial<Omit<ParentData, 'uid' | 'createdAt'>>,
   ): Promise<void> {
     try {
-      await firebaseDB.collection('parents').doc(parentId).update({
+      await firebaseDB.collection('users').doc(userId).update({
         ...data,
         updatedAt: Date.now(),
       });
@@ -50,7 +51,7 @@ class StorageService {
       };
 
       const docRef = await firebaseDB
-        .collection('parents')
+        .collection('users')
         .doc(parentId)
         .collection('balaks')
         .add(balakDocument);
@@ -70,7 +71,7 @@ class StorageService {
   async getBalaksForParent(parentId: string): Promise<(BalakData & { id: string })[]> {
     try {
       const snapshot = await firebaseDB
-        .collection('parents')
+        .collection('users')
         .doc(parentId)
         .collection('balaks')
         .get();
@@ -90,7 +91,7 @@ class StorageService {
   async getBalakProfile(parentId: string, balakId: string): Promise<(BalakData & { id: string }) | null> {
     try {
       const doc = await firebaseDB
-        .collection('parents')
+        .collection('users')
         .doc(parentId)
         .collection('balaks')
         .doc(balakId)
@@ -118,7 +119,7 @@ class StorageService {
   ): Promise<void> {
     try {
       await firebaseDB
-        .collection('parents')
+        .collection('users')
         .doc(parentId)
         .collection('balaks')
         .doc(balakId)
@@ -137,7 +138,7 @@ class StorageService {
   async deleteBalakProfile(parentId: string, balakId: string): Promise<void> {
     try {
       await firebaseDB
-        .collection('parents')
+        .collection('users')
         .doc(parentId)
         .collection('balaks')
         .doc(balakId)
@@ -157,7 +158,7 @@ class StorageService {
   ): Promise<string> {
     try {
       const filename = `balak_${balakId}_${Date.now()}.jpg`;
-      const storagePath = `parents/${parentId}/balaks/${balakId}/${filename}`;
+      const storagePath = `users/${parentId}/balaks/${balakId}/${filename}`;
 
       console.log('Uploading photo to:', storagePath);
 
@@ -211,16 +212,15 @@ class StorageService {
   }
 
   /**
-   * Check if email exists in parents collection
+   * Check if email exists in users collection.
    */
   async checkEmailExists(email: string): Promise<boolean> {
     try {
       const snapshot = await firebaseDB
-        .collection('parents')
+        .collection('users')
         .where('email', '==', email)
         .limit(1)
         .get();
-
       return !snapshot.empty;
     } catch (error) {
       throw this.handleError(error, 'Check email');
@@ -233,7 +233,7 @@ class StorageService {
   async searchBalaks(parentId: string, searchTerm: string): Promise<(BalakData & { id: string })[]> {
     try {
       const snapshot = await firebaseDB
-        .collection('parents')
+        .collection('users')
         .doc(parentId)
         .collection('balaks')
         .get();
@@ -261,7 +261,7 @@ class StorageService {
   ): Promise<(BalakData & { id: string })[]> {
     try {
       const snapshot = await firebaseDB
-        .collection('parents')
+        .collection('users')
         .doc(parentId)
         .collection('balaks')
         .where('satsangStatus', '==', status)

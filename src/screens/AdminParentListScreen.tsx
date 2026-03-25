@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   View,
   Text,
@@ -11,30 +11,33 @@ import {
   TextInput,
 } from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { firebaseDB } from '../config/firebase';
 import { COLORS } from '../theme/colors';
 import { TYPOGRAPHY } from '../theme/typography';
 import { AppHeader } from '../components/AppHeader';
+import { AdminDrawer } from '../components/AdminDrawer';
 import { ParentData } from '../services/authService';
 
 interface ParentListItem extends ParentData {}
 
 export const AdminParentListScreen: React.FC = () => {
   const navigation = useNavigation();
+  const route = useRoute<any>();
   const [parents, setParents] = useState<ParentListItem[]>([]);
   const [filteredParents, setFilteredParents] = useState<ParentListItem[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const showDrawer = !!route?.params?.showDrawer;
+  const [drawerVisible, setDrawerVisible] = useState(false);
 
-  useEffect(() => {
-    const fetchParents = async () => {
+  const fetchParents = useCallback(async () => {
       try {
         setLoading(true);
 
-        // Fetch all parents with role === 'parent'
+        // Fetch all parents (users with role === 'parent')
         const snapshot = await firebaseDB
-          .collection('parents')
+          .collection('users')
           .where('role', '==', 'parent')
           .get();
 
@@ -50,10 +53,14 @@ export const AdminParentListScreen: React.FC = () => {
       } finally {
         setLoading(false);
       }
-    };
-
-    fetchParents();
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchParents();
+      return () => {};
+    }, [fetchParents]),
+  );
 
   const handleSearchChange = (text: string) => {
     setSearch(text);
@@ -115,9 +122,24 @@ export const AdminParentListScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.container}>
-      <AppHeader title="Parents" showLogout={true} />
+      <AppHeader
+        title="Parents"
+        showLogout={true}
+        showDrawerIcon={showDrawer}
+        onPressDrawerIcon={() => setDrawerVisible(true)}
+      />
+      <AdminDrawer visible={drawerVisible} onClose={() => setDrawerVisible(false)} />
 
       <View style={styles.content}>
+        <TouchableOpacity
+          style={styles.addParentButton}
+          activeOpacity={0.9}
+          onPress={() => (navigation as any).navigate('AdminAddParent')}
+        >
+          <MaterialIcons name="person-add-alt-1" size={18} color={COLORS.white} />
+          <Text style={styles.addParentButtonText}>Add New Parent</Text>
+        </TouchableOpacity>
+
         <View style={styles.searchContainer}>
           <MaterialIcons
             name="search"
@@ -187,6 +209,26 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.08,
     shadowRadius: 3,
     elevation: 1,
+  },
+  addParentButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.primary,
+    borderRadius: 12,
+    paddingVertical: 12,
+    marginBottom: 12,
+    shadowColor: COLORS.shadow,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  addParentButtonText: {
+    ...TYPOGRAPHY.bodySmall,
+    color: COLORS.white,
+    fontWeight: '700',
   },
   searchInput: {
     flex: 1,

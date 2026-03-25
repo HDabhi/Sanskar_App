@@ -1,0 +1,99 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    function isOwner(uid) {
+      return request.auth.uid == uid;
+    }
+    function getRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+    function isAdmin() {
+      return isAuthenticated() && getRole() == 'admin';
+    }
+    function isVolunteer() {
+      return isAuthenticated() && getRole() == 'volunteer';
+    }
+    function isParent() {
+      return isAuthenticated() && getRole() == 'parent';
+    }
+
+    // ── users collection (all roles: parent, volunteer, admin) ─────────────
+    match /users/{userId} {
+      // Owner can read/write their own profile.
+      allow read, write: if isAuthenticated() && isOwner(userId);
+      allow read: if isAdmin() || isVolunteer();
+      // Admin can update parent profiles to set assignedVolunteerId (assign-parent flow).
+      allow update: if isAdmin() && resource.data.role == 'parent';
+      // Admin can create user profiles for newly created auth users (e.g. Add New Volunteer/Parent).
+      // Keep this narrowly scoped to avoid granting broad write access.
+      allow create: if isAdmin() &&
+        request.resource.data.role in ['parent', 'volunteer'] &&
+        request.resource.data.uid == userId;
+
+      // KPI assignments created by admin and stored per parent.
+      match /kpiAssignments/{assignmentId} {
+        allow read: if isAuthenticated();
+        allow create, update, delete: if isAdmin() || (isAuthenticated() && isOwner(userId));
+      }
+
+      match /balaks/{balakId} {
+        allow read, write: if isAuthenticated() && isOwner(userId) && isParent();
+        allow read: if isAdmin() || isVolunteer();
+        allow write: if isVolunteer() || isAdmin();
+      }
+      match /sanskarDailyReports/{reportId} {
+        allow read, write: if isAuthenticated() && isOwner(userId) && isParent();
+        allow read: if isAdmin() || isVolunteer();
+        allow write: if isVolunteer();
+      }
+      match /shikshanDailyReports/{reportId} {
+        allow read, write: if isAuthenticated() && isOwner(userId) && isParent();
+        allow read: if isAdmin() || isVolunteer();
+        allow write: if isVolunteer();
+      }
+      match /swasthyaDailyReports/{reportId} {
+        allow read, write: if isAuthenticated() && isOwner(userId) && isParent();
+        allow read: if isAdmin() || isVolunteer();
+        allow write: if isVolunteer();
+      }
+      // Volunteer-submitted reports for parents they manage
+      match /parents/{parentId} {
+        allow read, write: if isAuthenticated() && (isAdmin() || (isOwner(userId) && isVolunteer()));
+
+        match /balaks/{balakId} {
+          allow read, write: if isAuthenticated() && isOwner(userId) && isVolunteer();
+          allow read: if isAdmin();
+        }
+        match /sanskarDailyReports/{reportId} {
+          allow read, write: if isAuthenticated() && isOwner(userId) && isVolunteer();
+          allow read: if isAdmin();
+        }
+        match /shikshanDailyReports/{reportId} {
+          allow read, write: if isAuthenticated() && isOwner(userId) && isVolunteer();
+          allow read: if isAdmin();
+        }
+        match /swasthyaDailyReports/{reportId} {
+          allow read, write: if isAuthenticated() && isOwner(userId) && isVolunteer();
+          allow read: if isAdmin();
+        }
+      }
+    }
+
+    // ── mainCategories collection ─────────────────────────────
+    match /mainCategories/{categoryId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+    match /subCategories/{subCategoryId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+    match /questions/{questionId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+  }
+}

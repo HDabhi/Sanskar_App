@@ -15,9 +15,18 @@ import { AppHeader } from '../components/AppHeader';
 import { KPICategoryCard } from '../components/KPICategoryCard';
 import { saveMonthlyReport, getCurrentMonthKey } from '../utils/storage';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
-import { loadShikhanKPICategories, ShikhanKPICategory, saveDailyShikhanReport, getDailyShikhanReports, DailyShikhanReport, FirestoreQuestion } from '../services/firestoreService';
+import {
+  loadShikhanKPICategories,
+  loadAssignedShikhanKPICategories,
+  ShikhanKPICategory,
+  saveDailyShikhanReport,
+  saveVolunteerDailyShikhanReport,
+  getDailyShikhanReports,
+  DailyShikhanReport,
+  FirestoreQuestion,
+} from '../services/firestoreService';
 import { useAuth } from '../context/AuthContext';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 
 interface Answer {
   score: number | null;
@@ -37,6 +46,12 @@ interface KPICategory {
 export const ShikhanScreen: React.FC = () => {
   const { currentUser, parentData } = useAuth();
   const navigation = useNavigation();
+  const route = useRoute<any>();
+  const targetParentId: string | undefined = route?.params?.parentId;
+  const targetParentName: string | undefined = route?.params?.parentName;
+  const showBackButton: boolean = !!route?.params?.showBackButton;
+  const isVolunteerView = !!targetParentId && targetParentId !== currentUser?.uid;
+  const effectiveParentId = targetParentId || currentUser?.uid || parentData?.uid;
   const [kpiCategories, setKpiCategories] = useState<KPICategory[]>([]);
   const [categoryData, setCategoryData] = useState<Record<string, Record<number, Answer>>>({});
   const [loading, setLoading] = useState(false);
@@ -48,8 +63,14 @@ export const ShikhanScreen: React.FC = () => {
     const fetchData = async () => {
       try {
         setLoadingQuestions(true);
+        const shouldFilterToAssignments =
+          parentData?.role === 'parent' || parentData?.role === 'volunteer';
+
         console.log('Fetching Shikshan categories...');
-        const data: ShikhanKPICategory[] = await loadShikhanKPICategories();
+        const data: ShikhanKPICategory[] =
+          shouldFilterToAssignments && effectiveParentId
+            ? await loadAssignedShikhanKPICategories(effectiveParentId)
+            : await loadShikhanKPICategories();
         console.log('Shikshan categories loaded:', data);
         
         if (data.length === 0) {
@@ -67,7 +88,7 @@ export const ShikhanScreen: React.FC = () => {
         setKpiCategories(mapped);
 
         // Fetch recent reports
-        const parentId = currentUser?.uid || parentData?.uid;
+        const parentId = targetParentId || currentUser?.uid || parentData?.uid;
         if (parentId) {
           try {
             const reports = await getDailyShikhanReports(parentId);
@@ -86,7 +107,7 @@ export const ShikhanScreen: React.FC = () => {
     };
 
     fetchData();
-  }, [currentUser?.uid, parentData?.uid]);
+  }, [currentUser?.uid, parentData?.uid, targetParentId]);
 
   const handleCategoryDataChange = (categoryTitle: string, answers: Record<number, Answer>) => {
     setCategoryData((prev) => ({
@@ -146,9 +167,16 @@ export const ShikhanScreen: React.FC = () => {
   };
 
   const handleSaveReport = async () => {
-    const parentId = currentUser?.uid;
-    if (!parentId) {
-      Alert.alert('Error', 'Unable to save report. Parent not logged in.');
+    if (!effectiveParentId) {
+      Alert.alert('Error', 'Unable to save report. Parent not available.');
+      return;
+    }
+
+    if (!kpiCategories.length) {
+      Alert.alert(
+        'No Assigned Questions',
+        'Your KPI assignment does not include any Shikshan questions to submit.',
+      );
       return;
     }
     // Validate that all questions are answered
@@ -199,27 +227,48 @@ export const ShikhanScreen: React.FC = () => {
     };
 
     console.log('Attempting to save Shikshan report:', {
-      parentId,
+      parentId: effectiveParentId,
       dateKey,
       mainCategoryId,
       mainCategoryTitle,
       totalScore: reportData.totalScore,
     });
 
-    // Save monthly summary locally
-    const success = await saveMonthlyReport(monthKey, reportData);
+    // Save monthly summary locally only for logged-in parent
+    const success = isVolunteerView ? true : await saveMonthlyReport(monthKey, reportData);
     console.log('Local monthly report saved:', success);
 
     // Save detailed daily report per parent in Firestore
     try {
       console.log('Saving to Firestore collection: shikshanDailyReports');
-      await saveDailyShikhanReport(parentId, dateKey, {
+      const payload = {
         mainCategoryId,
         mainCategoryTitle,
         totalScore: reportData.totalScore,
         maxScore: reportData.maxScore,
         categoryData: reportData.categoryData,
-      });
+        submittedBy: {
+          uid: currentUser?.uid || '',
+          role: (isVolunteerView ? 'volunteer' : 'parent') as 'volunteer' | 'parent',
+        },
+        submittedAt: Date.now(),
+      };
+
+      if (isVolunteerView) {
+        const volunteerId = currentUser?.uid;
+        if (!volunteerId) {
+          Alert.alert('Error', 'Unable to save. Volunteer not logged in.');
+          return;
+        }
+        await saveVolunteerDailyShikhanReport(
+          volunteerId,
+          effectiveParentId,
+          dateKey,
+          payload,
+        );
+      } else {
+        await saveDailyShikhanReport(effectiveParentId, dateKey, payload);
+      }
       console.log('Shikshan report saved successfully to Firestore');
     } catch (error) {
       console.error('Error saving daily Shikshan report:', error);
@@ -227,7 +276,9 @@ export const ShikhanScreen: React.FC = () => {
       if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('permission-denied')) {
         Alert.alert(
           'Firestore Permission Denied',
-          'Firestore rules are blocking this write. Update Firestore Rules to allow: parents/{uid}/shikshanDailyReports/* for the logged-in user.',
+          isVolunteerView
+            ? 'Firestore rules are blocking this write. Allow: users/{uid}/parents/{parentId}/shikshanDailyReports/* for volunteer, or users/{uid}/shikshanDailyReports/* for parent.'
+            : 'Firestore rules are blocking this write. Update Firestore Rules to allow: users/{uid}/shikshanDailyReports/* for the logged-in user.',
         );
       } else {
         Alert.alert('Firestore Error', `Failed to save to Firestore: ${msg}`);
@@ -252,7 +303,12 @@ export const ShikhanScreen: React.FC = () => {
   return (
     <SafeAreaView style={styles.container}>
       {/* Common Header */}
-      <AppHeader title="Shikshan" showLogout={true} />
+      <AppHeader
+        title={isVolunteerView ? `Shikshan - ${targetParentName || 'Parent'}` : 'Shikshan'}
+        showLogout={true}
+        showBackButton={showBackButton}
+        onPressBack={() => (navigation as any).goBack()}
+      />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
@@ -266,7 +322,7 @@ export const ShikhanScreen: React.FC = () => {
         </View> */}
 
         {/* Recent Reports Section */}
-        {recentReports.length > 0 && (
+        {!isVolunteerView && recentReports.length > 0 && (
           <TouchableOpacity
             style={styles.recentReportsSection}
             onPress={() =>
@@ -287,7 +343,7 @@ export const ShikhanScreen: React.FC = () => {
         )}
 
         {/* Progress Bar */}
-        <View style={styles.progressSection}>
+        {/* <View style={styles.progressSection}>
           <View style={styles.progressBar}>
             <View
               style={[
@@ -299,7 +355,7 @@ export const ShikhanScreen: React.FC = () => {
           <Text style={styles.progressText}>
             Overall Score: {totalScore} / {maxScore} ({percentage}%)
           </Text>
-        </View>
+        </View> */}
 
         {/* KPI Categories */}
         <View style={styles.categoriesSection}>
@@ -320,10 +376,7 @@ export const ShikhanScreen: React.FC = () => {
 
         {/* Save Button */}
         <Animated.View
-          style={[
-            styles.saveButtonContainer,
-            { opacity: saveButtonOpacity },
-          ]}
+          style={[styles.saveButtonContainer, { opacity: saveButtonOpacity }]}
         >
           <TouchableOpacity
             style={[styles.saveButton, loading && styles.saveButtonDisabled]}
@@ -331,12 +384,6 @@ export const ShikhanScreen: React.FC = () => {
             disabled={loading}
             activeOpacity={0.8}
           >
-            {/* <MaterialIcons
-              name="save"
-              size={20}
-              color={COLORS.white}
-              style={styles.saveButtonIcon}
-            /> */}
             <Text style={styles.saveButtonText}>
               {loading ? 'Saving...' : 'Save'}
             </Text>

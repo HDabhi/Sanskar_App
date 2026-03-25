@@ -5,6 +5,7 @@ import {
   StyleSheet,
   TouchableOpacity,
   LayoutAnimation,
+  TextInput,
 } from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { COLORS } from '../theme/colors';
@@ -42,7 +43,12 @@ export const KPICategoryCard: React.FC<KPICategoryCardProps> = ({
     setIsExpanded(!isExpanded);
   };
 
-  const handleQuestionChange = (questionIndex: number, score: number, comment: string, observation: string) => {
+  const handleQuestionChange = (
+    questionIndex: number,
+    score: number | null,
+    comment: string,
+    observation: string,
+  ) => {
     const updatedAnswers = { ...answers };
     updatedAnswers[questionIndex] = { score, comment, observation };
     setAnswers(updatedAnswers);
@@ -101,10 +107,10 @@ export const KPICategoryCard: React.FC<KPICategoryCardProps> = ({
         </View>
 
         <View style={styles.scoreSection}>
-          <View style={styles.scoreBox}>
+          {/* <View style={styles.scoreBox}>
             <Text style={styles.scoreText}>{currentScore}</Text>
             <Text style={styles.scoreMax}>/{maxScore}</Text>
-          </View>
+          </View> */}
           <MaterialIcons
             name={isExpanded ? 'expand-less' : 'expand-more'}
             size={24}
@@ -138,7 +144,7 @@ interface KPIQuestionProps {
   questionIndex: number;
   question: FirestoreQuestion;
   answer: Answer;
-  onChange: (score: number, comment: string, observation: string) => void;
+  onChange: (score: number | null, comment: string, observation: string) => void;
 }
 
 const KPIQuestion: React.FC<KPIQuestionProps> = ({
@@ -195,7 +201,7 @@ const KPIQuestion: React.FC<KPIQuestionProps> = ({
       : [
           {
             key: 'never',
-            label: 'Never',
+            label: 'Not Done',
             value:
               typeof question.scoreNever === 'number'
                 ? question.scoreNever
@@ -203,7 +209,7 @@ const KPIQuestion: React.FC<KPIQuestionProps> = ({
           },
           {
             key: 'sometimes',
-            label: 'Sometimes',
+            label: 'By Reminder',
             value:
               typeof question.scoreSometimes === 'number'
                 ? question.scoreSometimes
@@ -211,7 +217,7 @@ const KPIQuestion: React.FC<KPIQuestionProps> = ({
           },
           {
             key: 'always',
-            label: 'Always',
+            label: 'By Self',
             value:
               typeof question.scoreAlways === 'number'
                 ? question.scoreAlways
@@ -251,9 +257,27 @@ const KPIQuestion: React.FC<KPIQuestionProps> = ({
         ))}
       </View>
 
-      {/* Parent Comment */}
+      {/* Comments */}
       <View style={styles.inputSection}>
-        {/* Comment will be handled in the main screen */}
+        <Text style={styles.inputLabel}>Comment</Text>
+        <TextInput
+          style={styles.textArea}
+          placeholder="Write comment..."
+          placeholderTextColor={COLORS.textLight}
+          value={answer.comment}
+          onChangeText={(text) => onChange(answer.score, text, answer.observation)}
+          multiline
+        />
+
+        {/* <Text style={[styles.inputLabel, { marginTop: 10 }]}>Observation</Text>
+        <TextInput
+          style={styles.textArea}
+          placeholder="Write observation..."
+          placeholderTextColor={COLORS.textLight}
+          value={answer.observation}
+          onChangeText={(text) => onChange(answer.score, answer.comment, text)}
+          multiline
+        /> */}
       </View>
     </View>
   );
@@ -374,5 +398,22 @@ const styles = StyleSheet.create({
   },
   inputSection: {
     marginTop: 12,
+  },
+  inputLabel: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.textLight,
+    fontWeight: '600',
+    marginBottom: 6,
+  },
+  textArea: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: COLORS.background,
+    color: COLORS.text,
+    minHeight: 44,
+    textAlignVertical: 'top',
   },
 });

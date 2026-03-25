@@ -9,6 +9,8 @@ import {
   SafeAreaView,
   Alert,
   ActivityIndicator,
+  Image,
+  Platform,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
@@ -100,6 +102,13 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
         >
           {/* Logo and App Name */}
           <View style={styles.logoSection}>
+            <View style={styles.logoContainer}>
+              <Image
+                source={require('../assets/aadarsh-balak-logo.png')}
+                style={styles.logoImage}
+                resizeMode="contain"
+              />
+            </View>
             <Text style={styles.appName}>Sanskar</Text>
             <Text style={styles.tagline}>Good Values. Good Life.</Text>
           </View>
@@ -196,13 +205,37 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 20,
   },
   logoSection: {
     alignItems: 'center',
     marginBottom: 60,
+    marginTop:70
+  },
+  logoContainer: {
+    width: 152,
+    height: 152,
+    borderRadius: 24,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(255, 255, 255, 1)',
+    padding: 6,
+    marginBottom: 16,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.15,
+        shadowRadius: 12,
+      },
+      android: {
+        elevation: 8,
+      },
+    }),
+  },
+  logoImage: {
+    width: '100%',
+    height: '100%',
   },
   appName: {
     ...TYPOGRAPHY.heading1,

@@ -13,12 +13,25 @@ import { ShikhanScreen } from '../screens/ShikhanScreen';
 import { SwasthyaScreen } from '../screens/SwasthyaScreen';
 import { ReportsScreen } from '../screens/ReportsScreen';
 import { useAuth } from '../context/AuthContext';
-import { AdminParentListScreen } from '../screens/AdminParentListScreen';
+import { AdminParentTabsScreen } from '../screens/AdminParentTabsScreen';
 import { AdminParentReportsScreen } from '../screens/AdminParentReportsScreen';
+import { KpiAssignmentScreen } from '../screens/KpiAssignmentScreen';
+import { KpiVolunteerSelectScreen } from '../screens/KpiVolunteerSelectScreen';
+import { ParentsAssignVolunteerSelectScreen } from '../screens/ParentsAssignVolunteerSelectScreen';
+import { ParentsAssignSelectParentsScreen } from '../screens/ParentsAssignSelectParentsScreen';
+import { ParentsAssignAddMoreParentsScreen } from '../screens/ParentsAssignAddMoreParentsScreen';
+import { VolunteerParentListScreen } from '../screens/VolunteerParentListScreen';
+import { VolunteerParentReportsScreen } from '../screens/VolunteerParentReportsScreen';
+import { VolunteerParentTabsScreen } from '../screens/VolunteerParentTabsScreen';
+import { ProfileMissingScreen } from '../screens/ProfileMissingScreen';
+import { VolunteerDashboardLandingScreen } from '../screens/VolunteerDashboardLandingScreen';
+import { VolunteerMainTabsScreen } from '../screens/VolunteerMainTabsScreen';
+import { AddNewVolunteerScreen } from '../screens/AddNewVolunteerScreen';
+import { AdminAddParentScreen } from '../screens/AdminAddParentScreen';
 import { COLORS } from '../theme/colors';
 
-const Stack = createNativeStackNavigator();
-const Tab = createBottomTabNavigator();
+const Stack = createNativeStackNavigator<any>();
+const Tab = createBottomTabNavigator<any>();
 
 /**
  * Bottom Tab Navigator
@@ -43,7 +56,7 @@ const MainNavigator = () => {
           fontSize: 11,
           fontWeight: '600',
         },
-        tabBarIcon: ({ _focused, color, size }) => {
+        tabBarIcon: ({ focused: _focused, color, size }) => {
           let iconName: string;
 
           if (route.name === 'Dashboard') {
@@ -110,7 +123,7 @@ const MainNavigator = () => {
  * Handles authentication state and navigation
  */
 const NavigatorContainer = () => {
-  const { isAuthenticated, isLoading, isAdmin } = useAuth();
+  const { isAuthenticated, isLoading, isAdmin, isVolunteer, parentData, error } = useAuth();
 
   // Show loading screen while checking authentication
   if (isLoading) {
@@ -128,14 +141,57 @@ const NavigatorContainer = () => {
       }}
     >
       {isAuthenticated ? (
-        isAdmin ? (
+        // If authenticated but profile couldn't be loaded, don't fall back to parent UI
+        !parentData && error ? (
+          <Stack.Screen name="ProfileMissing" component={ProfileMissingScreen} options={{ animation: 'none' }} />
+        ) : isAdmin ? (
           <>
             <Stack.Screen
-              name="AdminParentList"
-              component={AdminParentListScreen}
+              name="AdminParentTabs"
+              component={AdminParentTabsScreen}
               options={{
                 headerShown: false,
-                animationEnabled: false,
+                animation: 'none',
+              }}
+            />
+            <Stack.Screen
+              name="KpiAssignment"
+              component={KpiAssignmentScreen}
+              options={{
+                headerShown: false,
+                animation: 'slide_from_right',
+              }}
+            />
+            <Stack.Screen
+              name="KpiVolunteerSelect"
+              component={KpiVolunteerSelectScreen}
+              options={{
+                headerShown: false,
+                animation: 'slide_from_right',
+              }}
+            />
+            <Stack.Screen
+              name="ParentsAssignVolunteerSelect"
+              component={ParentsAssignVolunteerSelectScreen}
+              options={{
+                headerShown: false,
+                animation: 'slide_from_right',
+              }}
+            />
+            <Stack.Screen
+              name="ParentsAssignSelectParents"
+              component={ParentsAssignSelectParentsScreen}
+              options={{
+                headerShown: false,
+                animation: 'slide_from_right',
+              }}
+            />
+            <Stack.Screen
+              name="ParentsAssignAddMoreParents"
+              component={ParentsAssignAddMoreParentsScreen}
+              options={{
+                headerShown: false,
+                animation: 'slide_from_right',
               }}
             />
             <Stack.Screen
@@ -143,7 +199,67 @@ const NavigatorContainer = () => {
               component={AdminParentReportsScreen}
               options={{
                 headerShown: false,
-                animationEnabled: true,
+                animation: 'slide_from_right',
+              }}
+            />
+            <Stack.Screen
+              name="AddNewVolunteer"
+              component={AddNewVolunteerScreen}
+              options={{
+                headerShown: false,
+                animation: 'slide_from_right',
+              }}
+            />
+            <Stack.Screen
+              name="AdminAddParent"
+              component={AdminAddParentScreen}
+              options={{
+                headerShown: false,
+                animation: 'slide_from_right',
+              }}
+            />
+          </>
+        ) : isVolunteer ? (
+          <>
+            <Stack.Screen
+              name="VolunteerMainTabs"
+              component={VolunteerMainTabsScreen}
+              options={{
+                headerShown: false,
+                animation: 'none',
+              }}
+            />
+            {/* Legacy routes (still kept in the stack for compatibility) */}
+            <Stack.Screen
+              name="VolunteerDashboardLanding"
+              component={VolunteerDashboardLandingScreen}
+              options={{
+                headerShown: false,
+                animation: 'none',
+              }}
+            />
+            <Stack.Screen
+              name="VolunteerParentList"
+              component={VolunteerParentListScreen}
+              options={{
+                headerShown: false,
+                animation: 'none',
+              }}
+            />
+            <Stack.Screen
+              name="VolunteerParentTabs"
+              component={VolunteerParentTabsScreen}
+              options={{
+                headerShown: false,
+                animation: 'slide_from_right',
+              }}
+            />
+            <Stack.Screen
+              name="VolunteerParentReports"
+              component={VolunteerParentReportsScreen}
+              options={{
+                headerShown: false,
+                animation: 'slide_from_right',
               }}
             />
           </>
@@ -153,7 +269,7 @@ const NavigatorContainer = () => {
             name="Main"
             component={MainNavigator}
             options={{
-              animationEnabled: false,
+              animation: 'none',
             }}
           />
         )
@@ -162,16 +278,16 @@ const NavigatorContainer = () => {
         <>
           <Stack.Screen
             name="Login"
-            component={LoginScreen}
+            component={LoginScreen as any}
             options={{
-              animationEnabled: false,
+              animation: 'none',
             }}
           />
           <Stack.Screen
             name="Signup"
-            component={SignupScreen}
+            component={SignupScreen as any}
             options={{
-              animationEnabled: false,
+              animation: 'none',
             }}
           />
         </>

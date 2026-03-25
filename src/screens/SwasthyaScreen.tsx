@@ -17,13 +17,15 @@ import { saveMonthlyReport, getCurrentMonthKey } from '../utils/storage';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import {
   loadSwasthyaKPICategories,
+  loadAssignedSwasthyaKPICategories,
   SwasthyaKPICategory,
   saveDailySwasthyaReport,
+  saveVolunteerDailySwasthyaReport,
   getDailySwasthyaReports,
   DailySwasthyaReport,
 } from '../services/firestoreService';
 import { useAuth } from '../context/AuthContext';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 
 interface Answer {
   score: number | null;
@@ -43,6 +45,12 @@ interface KPICategory {
 export const SwasthyaScreen: React.FC = () => {
   const { currentUser, parentData } = useAuth();
   const navigation = useNavigation();
+  const route = useRoute<any>();
+  const targetParentId: string | undefined = route?.params?.parentId;
+  const targetParentName: string | undefined = route?.params?.parentName;
+  const showBackButton: boolean = !!route?.params?.showBackButton;
+  const isVolunteerView = !!targetParentId && targetParentId !== currentUser?.uid;
+  const effectiveParentId = targetParentId || currentUser?.uid || parentData?.uid;
   const [kpiCategories, setKpiCategories] = useState<KPICategory[]>([]);
   const [categoryData, setCategoryData] = useState<Record<string, Record<number, Answer>>>({});
   const [loading, setLoading] = useState(false);
@@ -55,7 +63,13 @@ export const SwasthyaScreen: React.FC = () => {
       try {
         setLoadingQuestions(true);
         console.log('Fetching Swasthya categories...');
-        const data: SwasthyaKPICategory[] = await loadSwasthyaKPICategories();
+        const shouldFilterToAssignments =
+          parentData?.role === 'parent' || parentData?.role === 'volunteer';
+
+        const data: SwasthyaKPICategory[] =
+          shouldFilterToAssignments && effectiveParentId
+            ? await loadAssignedSwasthyaKPICategories(effectiveParentId)
+            : await loadSwasthyaKPICategories();
         console.log('Swasthya categories loaded:', data);
 
         if (data.length === 0) {
@@ -75,7 +89,7 @@ export const SwasthyaScreen: React.FC = () => {
         }));
         setKpiCategories(mapped);
 
-        const parentId = currentUser?.uid || parentData?.uid;
+        const parentId = targetParentId || currentUser?.uid || parentData?.uid;
         if (parentId) {
           try {
             const reports = await getDailySwasthyaReports(parentId);
@@ -94,7 +108,7 @@ export const SwasthyaScreen: React.FC = () => {
     };
 
     fetchData();
-  }, [currentUser?.uid, parentData?.uid]);
+  }, [currentUser?.uid, parentData?.uid, targetParentId]);
 
   const handleCategoryDataChange = (categoryTitle: string, answers: Record<number, Answer>) => {
     setCategoryData((prev) => ({
@@ -130,9 +144,16 @@ export const SwasthyaScreen: React.FC = () => {
   };
 
   const handleSaveReport = async () => {
-    const parentId = currentUser?.uid;
-    if (!parentId) {
-      Alert.alert('Error', 'Unable to save report. Parent not logged in.');
+    if (!effectiveParentId) {
+      Alert.alert('Error', 'Unable to save report. Parent not available.');
+      return;
+    }
+
+    if (!kpiCategories.length) {
+      Alert.alert(
+        'No Assigned Questions',
+        'Your KPI assignment does not include any Swasthya questions to submit.',
+      );
       return;
     }
 
@@ -182,25 +203,47 @@ export const SwasthyaScreen: React.FC = () => {
     };
 
     console.log('Attempting to save Swasthya report:', {
-      parentId,
+      parentId: effectiveParentId,
       dateKey,
       mainCategoryId,
       mainCategoryTitle,
       totalScore: reportData.totalScore,
     });
 
-    const success = await saveMonthlyReport(monthKey, reportData);
+    // Save monthly summary locally only for logged-in parent
+    const success = isVolunteerView ? true : await saveMonthlyReport(monthKey, reportData);
     console.log('Local monthly Swasthya report saved:', success);
 
     try {
       console.log('Saving to Firestore collection: swasthyaDailyReports');
-      await saveDailySwasthyaReport(parentId, dateKey, {
+      const payload = {
         mainCategoryId,
         mainCategoryTitle,
         totalScore: reportData.totalScore,
         maxScore: reportData.maxScore,
         categoryData: reportData.categoryData,
-      });
+        submittedBy: {
+          uid: currentUser?.uid || '',
+          role: (isVolunteerView ? 'volunteer' : 'parent') as 'volunteer' | 'parent',
+        },
+        submittedAt: Date.now(),
+      };
+
+      if (isVolunteerView) {
+        const volunteerId = currentUser?.uid;
+        if (!volunteerId) {
+          Alert.alert('Error', 'Unable to save. Volunteer not logged in.');
+          return;
+        }
+        await saveVolunteerDailySwasthyaReport(
+          volunteerId,
+          effectiveParentId,
+          dateKey,
+          payload,
+        );
+      } else {
+        await saveDailySwasthyaReport(effectiveParentId, dateKey, payload);
+      }
       console.log('Swasthya report saved successfully to Firestore');
     } catch (error) {
       console.error('Error saving daily Swasthya report:', error);
@@ -208,7 +251,9 @@ export const SwasthyaScreen: React.FC = () => {
       if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('permission-denied')) {
         Alert.alert(
           'Firestore Permission Denied',
-          'Firestore rules are blocking this write. Update Firestore Rules to allow: parents/{uid}/swasthyaDailyReports/* for the logged-in user.',
+          isVolunteerView
+            ? 'Firestore rules are blocking this write. Allow: users/{uid}/parents/{parentId}/swasthyaDailyReports/* for volunteer, or users/{uid}/swasthyaDailyReports/* for parent.'
+            : 'Firestore rules are blocking this write. Update Firestore Rules to allow: users/{uid}/swasthyaDailyReports/* for the logged-in user.',
         );
       } else {
         Alert.alert('Firestore Error', `Failed to save to Firestore: ${msg}`);
@@ -232,13 +277,18 @@ export const SwasthyaScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.container}>
-      <AppHeader title="Swasthya" showLogout={true} />
+      <AppHeader
+        title={isVolunteerView ? `Swasthya - ${targetParentName || 'Parent'}` : 'Swasthya'}
+        showLogout={true}
+        showBackButton={showBackButton}
+        onPressBack={() => (navigation as any).goBack()}
+      />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {recentReports.length > 0 && (
+        {!isVolunteerView && recentReports.length > 0 && (
           <TouchableOpacity
             style={styles.recentReportsSection}
             onPress={() =>
@@ -262,7 +312,7 @@ export const SwasthyaScreen: React.FC = () => {
           </TouchableOpacity>
         )}
 
-        <View style={styles.progressSection}>
+        {/* <View style={styles.progressSection}>
           <View style={styles.progressBar}>
             <View
               style={[
@@ -274,7 +324,7 @@ export const SwasthyaScreen: React.FC = () => {
           <Text style={styles.progressText}>
             Overall Score: {totalScore} / {maxScore} ({percentage}%)
           </Text>
-        </View>
+        </View> */}
 
         <View style={styles.categoriesSection}>
           {loadingQuestions && kpiCategories.length === 0 ? (
@@ -293,10 +343,7 @@ export const SwasthyaScreen: React.FC = () => {
         </View>
 
         <Animated.View
-          style={[
-            styles.saveButtonContainer,
-            { opacity: saveButtonOpacity },
-          ]}
+          style={[styles.saveButtonContainer, { opacity: saveButtonOpacity }]}
         >
           <TouchableOpacity
             style={[styles.saveButton, loading && styles.saveButtonDisabled]}

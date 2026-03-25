@@ -15,6 +15,11 @@ interface AppHeaderProps {
   title?: string;
   subtitle?: string;
   showLogout?: boolean;
+  showBackButton?: boolean;
+  onPressBack?: () => void;
+  showDrawerIcon?: boolean;
+  onPressDrawerIcon?: () => void;
+  drawerIconName?: string;
 }
 
 /**
@@ -25,6 +30,11 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   title = '',
   subtitle = '',
   showLogout = true,
+  showBackButton = false,
+  onPressBack,
+  showDrawerIcon = false,
+  onPressDrawerIcon,
+  drawerIconName = 'menu',
 }) => {
   const { logout } = useAuth();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -60,9 +70,27 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
   return (
     <View style={styles.headerBar}>
+      {showBackButton ? (
+        <TouchableOpacity
+          style={styles.leftIconButton}
+          onPress={onPressBack}
+          disabled={!onPressBack}
+        >
+          <MaterialIcons name="arrow-back" size={24} color={COLORS.primary} />
+        </TouchableOpacity>
+      ) : showDrawerIcon ? (
+        <TouchableOpacity
+          style={styles.leftIconButton}
+          onPress={onPressDrawerIcon}
+          disabled={!onPressDrawerIcon}
+        >
+          <MaterialIcons name={drawerIconName} size={24} color={COLORS.primary} />
+        </TouchableOpacity>
+      ) : null}
+
       <View style={styles.headerContent}>
         <Text style={styles.appTitle}>{title}</Text>
-        {subtitle && <Text style={styles.appSubtitle}>{subtitle}</Text>}
+        {subtitle ? <Text style={styles.appSubtitle}>{subtitle}</Text> : null}
       </View>
       
       {showLogout && (
@@ -101,6 +129,11 @@ const styles = StyleSheet.create({
   headerContent: {
     flex: 1,
   },
+  leftIconButton: {
+    width: 44,
+    height: 44,
+    justifyContent: 'center',
+  },
   appTitle: {
     fontSize: 20,
     fontWeight: '700',
@@ -115,6 +148,6 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     justifyContent: 'center',
-    alignItems: 'center'
+    alignItems: 'flex-end'
   },
 });
