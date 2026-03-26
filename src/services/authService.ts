@@ -10,6 +10,7 @@ export interface ParentData {
   parentName: string;
   occupation: string;
   contactNumber: string;
+  satsangStatus?: 'satsangi' | 'gunbhavi';
   createdAt: number;
   uid: string;
   role: UserRole;
@@ -36,7 +37,13 @@ export interface BalakData {
   standard: string;
   birthDate: string;
   age: number;
-  satsangStatus: 'satsangi' | 'gunbhavi';
+  /**
+   * Optional so older records / other screens remain compatible.
+   * Collected during parent signup (Balak info).
+   */
+  sabhaDurationValue?: number;
+  sabhaDurationUnit?: 'month' | 'year';
+  sabhaPresence?: 'Regular' | 'Irregular';
   gender?: string;
   region?: string;
   kshetra?: string;

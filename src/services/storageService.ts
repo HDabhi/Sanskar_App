@@ -254,17 +254,20 @@ class StorageService {
 
   /**
    * Get balaks by satsang status
+   *
+   * NOTE: `satsangStatus` now lives on the parent (users) document, not balak.
+   * This method is kept for backward-compat but no longer queries by status.
    */
   async getBalaksByStatus(
     parentId: string,
     status: 'satsangi' | 'gunbhavi',
   ): Promise<(BalakData & { id: string })[]> {
     try {
+      void status;
       const snapshot = await firebaseDB
         .collection('users')
         .doc(parentId)
         .collection('balaks')
-        .where('satsangStatus', '==', status)
         .get();
 
       return snapshot.docs.map(doc => ({

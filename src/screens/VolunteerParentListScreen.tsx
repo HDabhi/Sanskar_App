@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   View,
   Text,
@@ -11,19 +11,21 @@ import {
   TextInput,
 } from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { firebaseDB } from '../config/firebase';
 import { COLORS } from '../theme/colors';
 import { TYPOGRAPHY } from '../theme/typography';
 import { AppHeader } from '../components/AppHeader';
 import { AdminDrawer } from '../components/AdminDrawer';
 import { ParentData } from '../services/authService';
+import { useAuth } from '../context/AuthContext';
 
 interface ParentListItem extends ParentData {}
 
 export const VolunteerParentListScreen: React.FC = () => {
   const navigation = useNavigation();
   const route = useRoute<any>();
+  const { currentUser } = useAuth();
   const [parents, setParents] = useState<ParentListItem[]>([]);
   const [filteredParents, setFilteredParents] = useState<ParentListItem[]>([]);
   const [search, setSearch] = useState('');
@@ -31,32 +33,70 @@ export const VolunteerParentListScreen: React.FC = () => {
   const showDrawer = !!route?.params?.showDrawer;
   const [drawerVisible, setDrawerVisible] = useState(false);
 
-  useEffect(() => {
-    const fetchParents = async () => {
-      try {
-        setLoading(true);
+  const fetchParents = useCallback(async () => {
+    try {
+      setLoading(true);
 
-        const snapshot = await firebaseDB
-          .collection('users')
-          .where('role', '==', 'parent')
-          .get();
-
-        const list: ParentListItem[] = snapshot.docs.map((doc) => ({
-          ...(doc.data() as ParentData),
-        }));
-
-        setParents(list);
-        setFilteredParents(list);
-      } catch (error) {
-        console.error('Error loading parents (volunteer):', error);
-        Alert.alert('Error', 'Failed to load parent list.');
-      } finally {
-        setLoading(false);
+      const volunteerId = currentUser?.uid;
+      if (!volunteerId) {
+        setParents([]);
+        setFilteredParents([]);
+        return;
       }
-    };
 
-    fetchParents();
-  }, []);
+      const parentIdSnap = await firebaseDB
+        .collection('users')
+        .doc(volunteerId)
+        .collection('parents')
+        .get();
+
+      const parentIds = parentIdSnap.docs.map((d) => d.id);
+      if (!parentIds.length) {
+        setParents([]);
+        setFilteredParents([]);
+        return;
+      }
+
+      const parentDocs = await Promise.all(
+        parentIds.map((id) => firebaseDB.collection('users').doc(id).get()),
+      );
+
+      const list: ParentListItem[] = parentDocs
+        .filter((d) => d.exists)
+        .map((d) => {
+          const data = d.data() as ParentData;
+          return { ...data, uid: data.uid || d.id };
+        })
+        .filter((p) => p.role === 'parent');
+
+      setParents(list);
+      const term = search.trim().toLowerCase();
+      if (!term) setFilteredParents(list);
+      else {
+        setFilteredParents(
+          list.filter(
+            (p) =>
+              p.parentName.toLowerCase().includes(term) ||
+              p.email.toLowerCase().includes(term) ||
+              p.contactNumber.toLowerCase().includes(term),
+          ),
+        );
+      }
+    } catch (error) {
+      console.error('Error loading parents (volunteer):', error);
+      Alert.alert('Error', 'Failed to load parent list.');
+    } finally {
+      setLoading(false);
+    }
+  }, [currentUser?.uid, search]);
+
+  useFocusEffect(
+    useCallback(() => {
+      // Refresh when returning from "Add New Parent"
+      fetchParents();
+      return () => {};
+    }, [fetchParents]),
+  );
 
   const handleSearchChange = (text: string) => {
     setSearch(text);
@@ -137,10 +177,10 @@ export const VolunteerParentListScreen: React.FC = () => {
         <TouchableOpacity
           style={styles.addVolunteerButton}
           activeOpacity={0.9}
-          onPress={() => (navigation as any).navigate('AddNewVolunteer')}
+          onPress={() => (navigation as any).navigate('VolunteerAddParent')}
         >
           <MaterialIcons name="person-add-alt-1" size={18} color={COLORS.white} />
-          <Text style={styles.addVolunteerButtonText}>Add New Volunteer</Text>
+          <Text style={styles.addVolunteerButtonText}>Add New Parent</Text>
         </TouchableOpacity>
 
         <View style={styles.searchContainer}>

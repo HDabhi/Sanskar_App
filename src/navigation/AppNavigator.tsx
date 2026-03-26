@@ -28,6 +28,7 @@ import { VolunteerDashboardLandingScreen } from '../screens/VolunteerDashboardLa
 import { VolunteerMainTabsScreen } from '../screens/VolunteerMainTabsScreen';
 import { AddNewVolunteerScreen } from '../screens/AddNewVolunteerScreen';
 import { AdminAddParentScreen } from '../screens/AdminAddParentScreen';
+import { VolunteerAddParentScreen } from '../screens/VolunteerAddParentScreen';
 import { COLORS } from '../theme/colors';
 
 const Stack = createNativeStackNavigator<any>();
@@ -257,6 +258,14 @@ const NavigatorContainer = () => {
             <Stack.Screen
               name="VolunteerParentReports"
               component={VolunteerParentReportsScreen}
+              options={{
+                headerShown: false,
+                animation: 'slide_from_right',
+              }}
+            />
+            <Stack.Screen
+              name="VolunteerAddParent"
+              component={VolunteerAddParentScreen}
               options={{
                 headerShown: false,
                 animation: 'slide_from_right',

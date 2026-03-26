@@ -27,10 +27,19 @@ service cloud.firestore {
       allow read: if isAdmin() || isVolunteer();
       // Admin can update parent profiles to set assignedVolunteerId (assign-parent flow).
       allow update: if isAdmin() && resource.data.role == 'parent';
+      // Volunteer can mark a parent as assigned to themselves, only if currently unassigned.
+      allow update: if isVolunteer() &&
+        resource.data.role == 'parent' &&
+        (!('assignedVolunteerId' in resource.data) || resource.data.assignedVolunteerId == null) &&
+        request.resource.data.assignedVolunteerId == request.auth.uid;
       // Admin can create user profiles for newly created auth users (e.g. Add New Volunteer/Parent).
       // Keep this narrowly scoped to avoid granting broad write access.
       allow create: if isAdmin() &&
         request.resource.data.role in ['parent', 'volunteer'] &&
+        request.resource.data.uid == userId;
+      // Volunteer can create a parent profile after creating auth user (Add New Parent flow).
+      allow create: if isVolunteer() &&
+        request.resource.data.role == 'parent' &&
         request.resource.data.uid == userId;
 
       // KPI assignments created by admin and stored per parent.

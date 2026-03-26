@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Alert,
   TextInput,
+  Linking,
 } from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
@@ -19,7 +20,9 @@ import { AppHeader } from '../components/AppHeader';
 import { AdminDrawer } from '../components/AdminDrawer';
 import { ParentData } from '../services/authService';
 
-interface ParentListItem extends ParentData {}
+interface ParentListItem extends ParentData {
+  assignedVolunteerName?: string;
+}
 
 export const AdminParentListScreen: React.FC = () => {
   const navigation = useNavigation();
@@ -41,8 +44,37 @@ export const AdminParentListScreen: React.FC = () => {
           .where('role', '==', 'parent')
           .get();
 
-        const list: ParentListItem[] = snapshot.docs.map((doc) => ({
-          ...(doc.data() as ParentData),
+        const rawList: ParentListItem[] = snapshot.docs.map((doc) => {
+          const data = doc.data() as ParentData;
+          return { ...data, uid: data.uid || doc.id };
+        });
+
+        const volunteerIds = Array.from(
+          new Set(
+            rawList
+              .map((p) => p.assignedVolunteerId)
+              .filter((id): id is string => Boolean(id)),
+          ),
+        );
+
+        const volunteerNameMap: Record<string, string> = {};
+        await Promise.all(
+          volunteerIds.map(async (vid) => {
+            const vDoc = await firebaseDB.collection('users').doc(vid).get();
+            if (!vDoc.exists) {
+              volunteerNameMap[vid] = vid;
+              return;
+            }
+            const v = vDoc.data() as ParentData;
+            volunteerNameMap[vid] = v.parentName || v.email || vid;
+          }),
+        );
+
+        const list: ParentListItem[] = rawList.map((p) => ({
+          ...p,
+          assignedVolunteerName: p.assignedVolunteerId
+            ? volunteerNameMap[p.assignedVolunteerId] || p.assignedVolunteerId
+            : '',
         }));
 
         setParents(list);
@@ -100,22 +132,39 @@ export const AdminParentListScreen: React.FC = () => {
       </View>
       <Text style={styles.parentEmail}>{item.email}</Text>
       <View style={styles.cardMetaRow}>
-        <View style={styles.metaItem}>
+        <View style={styles.assignedRow}>
           <MaterialIcons
-            name="work-outline"
-            size={14}
-            color={COLORS.textLight}
+            name="volunteer-activism"
+            size={16}
+            color={item.assignedVolunteerId ? COLORS.primary : COLORS.textLight}
           />
-          <Text style={styles.metaText}>{item.occupation}</Text>
+          <Text style={styles.assignedText}>
+            {item.assignedVolunteerId
+              ? `Assigned to: ${item.assignedVolunteerName || '—'}`
+              : 'Unassigned'}
+          </Text>
         </View>
-        <View style={styles.metaItem}>
-          <MaterialIcons
-            name="phone"
-            size={14}
-            color={COLORS.textLight}
-          />
-          <Text style={styles.metaText}>{item.contactNumber}</Text>
-        </View>
+        <TouchableOpacity
+          style={[
+            styles.callButton,
+            !item.contactNumber ? { opacity: 0.45 } : null,
+          ]}
+          activeOpacity={0.85}
+          disabled={!item.contactNumber}
+          onPress={async () => {
+            const phone = String(item.contactNumber || '').replace(/[^\d+]/g, '');
+            if (!phone) return;
+            const url = `tel:${phone}`;
+            const canOpen = await Linking.canOpenURL(url);
+            if (!canOpen) {
+              Alert.alert('Error', 'Calling is not supported on this device.');
+              return;
+            }
+            Linking.openURL(url);
+          }}
+        >
+          <MaterialIcons name="phone" size={18} color={COLORS.primary} />
+        </TouchableOpacity>
       </View>
     </TouchableOpacity>
   );
@@ -179,6 +228,7 @@ export const AdminParentListScreen: React.FC = () => {
             keyExtractor={(item) => item.uid}
             renderItem={renderItem}
             contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
           />
         )}
       </View>
@@ -292,19 +342,30 @@ const styles = StyleSheet.create({
     color: COLORS.textLight,
     marginBottom: 6,
   },
+  assignedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+  },
+  assignedText: {
+    ...TYPOGRAPHY.bodySmall,
+    color: COLORS.text,
+    flexShrink: 1,
+    fontWeight: '700',
+  },
   cardMetaRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: 4,
-  },
-  metaItem: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
   },
-  metaText: {
-    ...TYPOGRAPHY.caption,
-    color: COLORS.textLight,
+  callButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 106, 0, 0.10)',
   },
 });
 

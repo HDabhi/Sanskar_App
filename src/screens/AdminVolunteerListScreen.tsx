@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Alert,
   TextInput,
+  Linking,
 } from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
@@ -27,6 +28,10 @@ export const AdminVolunteerListScreen: React.FC = () => {
   const [volunteers, setVolunteers] = useState<ParentData[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [expandedVolunteerIds, setExpandedVolunteerIds] = useState<Record<string, boolean>>({});
+  const [parentsByVolunteer, setParentsByVolunteer] = useState<
+    Record<string, { count: number; names: string[] }>
+  >({});
 
   const showDrawer = route?.params?.showDrawer !== false;
   const [drawerVisible, setDrawerVisible] = useState(false);
@@ -56,6 +61,34 @@ export const AdminVolunteerListScreen: React.FC = () => {
       });
 
       setVolunteers(list);
+
+      // Load assigned parent names + counts per volunteer
+      const parentMaps = await Promise.all(
+        list.map(async (v) => {
+          const vId = v.uid;
+          const parentIdSnap = await firebaseDB
+            .collection('users')
+            .doc(vId)
+            .collection('parents')
+            .get();
+          const parentIds = parentIdSnap.docs.map((d) => d.id);
+          if (!parentIds.length) {
+            return [vId, { count: 0, names: [] as string[] }] as const;
+          }
+          const parentDocs = await Promise.all(
+            parentIds.map((id) => firebaseDB.collection('users').doc(id).get()),
+          );
+          const names = parentDocs
+            .filter((d) => d.exists)
+            .map((d) => (d.data() as any)?.parentName || (d.data() as any)?.email || d.id)
+            .filter(Boolean);
+          return [vId, { count: parentIds.length, names }] as const;
+        }),
+      );
+
+      const nextParentsByVolunteer: Record<string, { count: number; names: string[] }> = {};
+      for (const [vid, info] of parentMaps) nextParentsByVolunteer[vid] = info;
+      setParentsByVolunteer(nextParentsByVolunteer);
     } catch (e) {
       console.error('AdminVolunteerList load error:', e);
       Alert.alert('Error', 'Failed to load volunteer list.');
@@ -72,31 +105,80 @@ export const AdminVolunteerListScreen: React.FC = () => {
     }, [loadVolunteers]),
   );
 
-  const renderItem = ({ item }: { item: ParentData }) => (
-    <TouchableOpacity
-      style={styles.card}
-      activeOpacity={0.85}
-      onPress={() => {
-        navigation.navigate('ParentsAssignSelectParents', { volunteerId: item.uid });
-      }}
-    >
-      <View style={styles.cardHeader}>
-        <Text style={styles.name}>{item.parentName}</Text>
-        <MaterialIcons name="chevron-right" size={20} color={COLORS.primary} />
+  const toggleExpand = (volunteerId: string) => {
+    setExpandedVolunteerIds((prev) => ({ ...prev, [volunteerId]: !prev[volunteerId] }));
+  };
+
+  const renderItem = ({ item }: { item: ParentData }) => {
+    const info = parentsByVolunteer[item.uid] || { count: 0, names: [] };
+    const expanded = !!expandedVolunteerIds[item.uid];
+    const phone = String(item.contactNumber || '').replace(/[^\d+]/g, '');
+
+    return (
+      <View style={styles.card}>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => {
+            navigation.navigate('ParentsAssignSelectParents', { volunteerId: item.uid });
+          }}
+        >
+          <View style={styles.cardHeader}>
+            <Text style={styles.name}>{item.parentName}</Text>
+            <MaterialIcons name="chevron-right" size={20} color={COLORS.primary} />
+          </View>
+          <Text style={styles.email}>{item.email}</Text>
+
+          <View style={styles.metaRow}>
+            <TouchableOpacity
+              style={styles.parentsCountPill}
+              activeOpacity={0.85}
+              onPress={() => toggleExpand(item.uid)}
+            >
+              <MaterialIcons name="group" size={16} color={COLORS.primary} />
+              <Text style={styles.parentsCountText}>Parents: {info.count}</Text>
+              <MaterialIcons
+                name={expanded ? 'expand-less' : 'expand-more'}
+                size={18}
+                color={COLORS.primary}
+              />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.callButton, !phone ? { opacity: 0.45 } : null]}
+              activeOpacity={0.85}
+              disabled={!phone}
+              onPress={async () => {
+                if (!phone) return;
+                const url = `tel:${phone}`;
+                const canOpen = await Linking.canOpenURL(url);
+                if (!canOpen) {
+                  Alert.alert('Error', 'Calling is not supported on this device.');
+                  return;
+                }
+                Linking.openURL(url);
+              }}
+            >
+              <MaterialIcons name="phone" size={18} color={COLORS.primary} />
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+
+        {expanded ? (
+          <View style={styles.expandArea}>
+            {info.names.length ? (
+              info.names.map((n, idx) => (
+                <View key={`${item.uid}_${idx}`} style={styles.parentChip}>
+                  <Text style={styles.parentChipText}>{n}</Text>
+                </View>
+              ))
+            ) : (
+              <Text style={styles.noParentsText}>No parents assigned</Text>
+            )}
+          </View>
+        ) : null}
       </View>
-      <Text style={styles.email}>{item.email}</Text>
-      <View style={styles.metaRow}>
-        <View style={styles.metaItem}>
-          <MaterialIcons name="work-outline" size={14} color={COLORS.textLight} />
-          <Text style={styles.metaText}>{item.occupation || '—'}</Text>
-        </View>
-        <View style={styles.metaItem}>
-          <MaterialIcons name="phone" size={14} color={COLORS.textLight} />
-          <Text style={styles.metaText}>{item.contactNumber || '—'}</Text>
-        </View>
-      </View>
-    </TouchableOpacity>
-  );
+    );
+  };
 
   return (
     <SafeAreaView style={styles.container}>
@@ -145,6 +227,7 @@ export const AdminVolunteerListScreen: React.FC = () => {
             keyExtractor={(item) => item.uid}
             renderItem={renderItem}
             contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
           />
         )}
       </View>
@@ -229,7 +312,52 @@ const styles = StyleSheet.create({
     marginTop: 10,
     gap: 12,
   },
-  metaItem: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 },
-  metaText: { ...TYPOGRAPHY.caption, color: COLORS.textLight, flexShrink: 1 },
+  parentsCountPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 106, 0, 0.08)',
+  },
+  parentsCountText: {
+    ...TYPOGRAPHY.bodySmall,
+    color: COLORS.text,
+    fontWeight: '700',
+    flex: 1,
+  },
+  callButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 106, 0, 0.10)',
+  },
+  expandArea: {
+    marginTop: 10,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  parentChip: {
+    backgroundColor: COLORS.tabBackground,
+    borderRadius: 999,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  parentChipText: {
+    ...TYPOGRAPHY.caption,
+    color: COLORS.text,
+    fontWeight: '600',
+  },
+  noParentsText: {
+    ...TYPOGRAPHY.bodySmall,
+    color: COLORS.textLight,
+  },
 });
 

@@ -34,18 +34,20 @@ interface SignupFormData {
   area: string;
   city: string;
   state: string;
+  satsangStatus: 'satsangi' | 'gunbhavi';
   // Balak information
   balakFullName: string;
   standard: string;
   birthDate: string;
   age: string;
   balakGender: string;
+  sabhaDuration: string;
+  sabhaPresence: 'Regular' | 'Irregular';
   balakRegion: string;
   balakKshetra: string;
   balakArea: string;
   balakCity: string;
   balakState: string;
-  satsangStatus: 'satsangi' | 'gunbhavi';
 }
 
 interface SignupScreenProps {
@@ -72,6 +74,8 @@ export const SignupScreen: React.FC<SignupScreenProps> = ({ navigation }) => {
     birthDate: '',
     age: '',
     balakGender: '',
+    sabhaDuration: '',
+    sabhaPresence: 'Regular',
     balakRegion: '',
     balakKshetra: '',
     balakArea: '',
@@ -115,6 +119,26 @@ export const SignupScreen: React.FC<SignupScreenProps> = ({ navigation }) => {
     const date = new Date(year, month - 1, day);
     if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
     return date;
+  };
+
+  const parseSabhaDuration = (
+    input: string,
+  ): { value: number; unit: 'month' | 'year' } | null => {
+    const s = input.trim().toLowerCase();
+    if (!s) return null;
+
+    // Accept: "6 months", "6 month", "6m", "1 year", "1y"
+    const m = s.match(/^(\d+)\s*(m|mo|mon|month|months|y|yr|year|years)$/i);
+    if (!m) return null;
+
+    const value = Number(m[1]);
+    if (!Number.isFinite(value) || value <= 0) return null;
+
+    const unitRaw = m[2].toLowerCase();
+    const unit: 'month' | 'year' =
+      unitRaw.startsWith('y') ? 'year' : 'month';
+
+    return { value, unit };
   };
 
   const openBirthDatePicker = () => {
@@ -190,6 +214,11 @@ export const SignupScreen: React.FC<SignupScreenProps> = ({ navigation }) => {
       return false;
     }
 
+    if (!formData.satsangStatus) {
+      Alert.alert('Error', 'Please select satsang status');
+      return false;
+    }
+
     return true;
   };
 
@@ -222,6 +251,20 @@ export const SignupScreen: React.FC<SignupScreenProps> = ({ navigation }) => {
 
     if (!formData.balakGender.trim()) {
       Alert.alert('Error', 'Please select gender');
+      return false;
+    }
+
+    const parsedDuration = parseSabhaDuration(formData.sabhaDuration);
+    if (!parsedDuration) {
+      Alert.alert(
+        'Error',
+        'Please enter balak sabha duration in months or years (e.g., "6 months" or "1 year")',
+      );
+      return false;
+    }
+
+    if (!formData.sabhaPresence) {
+      Alert.alert('Error', 'Please select sabha presence (Regular/Irregular)');
       return false;
     }
 
@@ -355,7 +398,8 @@ export const SignupScreen: React.FC<SignupScreenProps> = ({ navigation }) => {
         {
           parentName: formData.parentName,
           occupation: formData.occupation,
-          contactNumber: formData.contactNumber
+          contactNumber: formData.contactNumber,
+          satsangStatus: formData.satsangStatus,
         },
       );
       console.log('✅ User account created:', userId);
@@ -363,18 +407,24 @@ export const SignupScreen: React.FC<SignupScreenProps> = ({ navigation }) => {
       // 2. Add balak profile (required for parent signup)
       try {
         console.log('📝 Adding balak profile...');
+        const parsedDuration = parseSabhaDuration(formData.sabhaDuration);
+        if (!parsedDuration) {
+          throw new Error('Invalid sabha duration');
+        }
         const balakData = await storageService.addBalakProfile(userId, {
           fullName: formData.balakFullName,
           standard: formData.standard,
           birthDate: formData.birthDate,
           age: parseInt(formData.age, 10),
           gender: formData.balakGender,
+          sabhaDurationValue: parsedDuration.value,
+          sabhaDurationUnit: parsedDuration.unit,
+          sabhaPresence: formData.sabhaPresence,
           region: formData.balakRegion,
           kshetra: formData.balakKshetra,
           area: formData.balakArea,
           city: formData.balakCity,
           state: formData.balakState,
-          satsangStatus: formData.satsangStatus,
         });
         console.log('✅ Balak profile added:', balakData.id);
       } catch (balakError: any) {
@@ -904,6 +954,54 @@ export const SignupScreen: React.FC<SignupScreenProps> = ({ navigation }) => {
                     ]}
                   />
                   <Text style={styles.radioLabel}>Female</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Balak Sabha Duration */}
+            <View style={styles.formGroup}>
+              <Text style={styles.label}>Balak Sabha Duration *</Text>
+              <TextInput
+                style={styles.input}
+                placeholder='e.g., "6 months" or "1 year"'
+                placeholderTextColor={COLORS.placeholder}
+                value={formData.sabhaDuration}
+                onChangeText={text =>
+                  setFormData({ ...formData, sabhaDuration: text })
+                }
+                editable={!isLoading}
+              />
+            </View>
+
+            {/* Sabha Presence */}
+            <View style={styles.formGroup}>
+              <Text style={styles.label}>Sabha Presence *</Text>
+              <View style={styles.radioGroup}>
+                <TouchableOpacity
+                  style={styles.radioOption}
+                  onPress={() => setFormData({ ...formData, sabhaPresence: 'Regular' })}
+                >
+                  <View
+                    style={[
+                      styles.radioCircle,
+                      formData.sabhaPresence === 'Regular' &&
+                        styles.radioCircleSelected,
+                    ]}
+                  />
+                  <Text style={styles.radioLabel}>Regular</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.radioOption}
+                  onPress={() => setFormData({ ...formData, sabhaPresence: 'Irregular' })}
+                >
+                  <View
+                    style={[
+                      styles.radioCircle,
+                      formData.sabhaPresence === 'Irregular' &&
+                        styles.radioCircleSelected,
+                    ]}
+                  />
+                  <Text style={styles.radioLabel}>Irregular</Text>
                 </TouchableOpacity>
               </View>
             </View>

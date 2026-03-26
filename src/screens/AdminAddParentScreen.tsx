@@ -38,6 +38,8 @@ interface FormData {
   birthDate: string;
   age: string;
   balakGender: string;
+  sabhaDuration: string;
+  sabhaPresence: 'Regular' | 'Irregular';
   balakRegion: string;
   balakKshetra: string;
   balakArea: string;
@@ -64,6 +66,8 @@ export const AdminAddParentScreen: React.FC<{ navigation: any }> = ({ navigation
     birthDate: '',
     age: '',
     balakGender: '',
+    sabhaDuration: '',
+    sabhaPresence: 'Regular',
     balakRegion: '',
     balakKshetra: '',
     balakArea: '',
@@ -101,6 +105,25 @@ export const AdminAddParentScreen: React.FC<{ navigation: any }> = ({ navigation
     const date = new Date(year, month - 1, day);
     if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
     return date;
+  };
+
+  const parseSabhaDuration = (
+    input: string,
+  ): { value: number; unit: 'month' | 'year' } | null => {
+    const s = input.trim().toLowerCase();
+    if (!s) return null;
+
+    // Accept: "6 months", "6 month", "6m", "1 year", "1y"
+    const m = s.match(/^(\d+)\s*(m|mo|mon|month|months|y|yr|year|years)$/i);
+    if (!m) return null;
+
+    const value = Number(m[1]);
+    if (!Number.isFinite(value) || value <= 0) return null;
+
+    const unitRaw = m[2].toLowerCase();
+    const unit: 'month' | 'year' = unitRaw.startsWith('y') ? 'year' : 'month';
+
+    return { value, unit };
   };
 
   const openBirthDatePicker = () => {
@@ -146,6 +169,11 @@ export const AdminAddParentScreen: React.FC<{ navigation: any }> = ({ navigation
     if (!form.birthDate.trim()) return 'Please enter birth date';
     if (!form.age.trim() || Number.isNaN(Number(form.age))) return 'Please enter valid age';
     if (!form.balakGender.trim()) return 'Please select gender';
+    const parsedDuration = parseSabhaDuration(form.sabhaDuration);
+    if (!parsedDuration) {
+      return 'Please enter balak sabha duration in months or years (e.g., "6 months" or "1 year")';
+    }
+    if (!form.sabhaPresence) return 'Please select sabha presence (Regular/Irregular)';
     if (!form.balakRegion.trim()) return 'Please enter region';
     if (!form.balakKshetra.trim()) return 'Please enter kshetra';
     if (!form.balakArea.trim()) return 'Please enter area';
@@ -185,21 +213,25 @@ export const AdminAddParentScreen: React.FC<{ navigation: any }> = ({ navigation
           parentName: form.parentName.trim(),
           occupation: form.occupation.trim(),
           contactNumber: form.contactNumber.replace(/\D/g, ''),
+          satsangStatus: form.satsangStatus,
         },
       );
 
+      const parsedDuration = parseSabhaDuration(form.sabhaDuration);
       await storageService.addBalakProfile(userId, {
         fullName: form.balakFullName.trim(),
         standard: form.standard.trim(),
         birthDate: form.birthDate.trim(),
         age: parseInt(form.age, 10),
+        sabhaDurationValue: parsedDuration?.value,
+        sabhaDurationUnit: parsedDuration?.unit,
+        sabhaPresence: form.sabhaPresence,
         gender: form.balakGender.trim(),
         region: form.balakRegion.trim(),
         kshetra: form.balakKshetra.trim(),
         area: form.balakArea.trim(),
         city: form.balakCity.trim(),
         state: form.balakState.trim(),
-        satsangStatus: form.satsangStatus,
       });
 
       Alert.alert('Success', 'Parent + Balak created successfully!', [
@@ -454,6 +486,52 @@ export const AdminAddParentScreen: React.FC<{ navigation: any }> = ({ navigation
                         ]}
                       />
                       <Text style={styles.radioLabel}>Female</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                <View style={styles.formGroup}>
+                  <Text style={styles.label}>Balak Sabha Duration *</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder='e.g., "6 months" or "1 year"'
+                    placeholderTextColor={COLORS.placeholder}
+                    value={form.sabhaDuration}
+                    onChangeText={(t) => setForm((p) => ({ ...p, sabhaDuration: t }))}
+                    editable={!loading}
+                  />
+                </View>
+
+                <View style={styles.formGroup}>
+                  <Text style={styles.label}>Sabha Presence *</Text>
+                  <View style={styles.radioGroup}>
+                    <TouchableOpacity
+                      style={styles.radioOption}
+                      onPress={() => setForm((p) => ({ ...p, sabhaPresence: 'Regular' }))}
+                      disabled={loading}
+                    >
+                      <View
+                        style={[
+                          styles.radioCircle,
+                          form.sabhaPresence === 'Regular' &&
+                            styles.radioCircleSelected,
+                        ]}
+                      />
+                      <Text style={styles.radioLabel}>Regular</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.radioOption}
+                      onPress={() => setForm((p) => ({ ...p, sabhaPresence: 'Irregular' }))}
+                      disabled={loading}
+                    >
+                      <View
+                        style={[
+                          styles.radioCircle,
+                          form.sabhaPresence === 'Irregular' &&
+                            styles.radioCircleSelected,
+                        ]}
+                      />
+                      <Text style={styles.radioLabel}>Irregular</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
